@@ -1,0 +1,562 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>广告投放报表自动整理</title>
+<style>
+  :root {
+    --primary: #4f46e5; --primary-hover: #4338ca;
+    --bg: #f8fafc; --card-bg: #ffffff;
+    --text: #1e293b; --text-secondary: #64748b;
+    --border: #e2e8f0; --success: #10b981; --error: #ef4444;
+    --radius: 12px;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Microsoft YaHei", sans-serif;
+    background: var(--bg); color: var(--text);
+    min-height: 100vh; display: flex; align-items: center; justify-content: center;
+    padding: 24px;
+  }
+  .container { width: 100%; max-width: 680px; }
+
+  .header { text-align: center; margin-bottom: 24px; }
+  .header h1 { font-size: 26px; font-weight: 700; margin-bottom: 6px; }
+  .header p { color: var(--text-secondary); font-size: 14px; }
+
+  /* Tabs */
+  .tabs {
+    display: flex; gap: 0; margin-bottom: -1px; position: relative; z-index: 1;
+  }
+  .tab {
+    flex: 1; padding: 12px 16px; text-align: center; font-size: 14px; font-weight: 600;
+    cursor: pointer; border: 1px solid var(--border); border-radius: var(--radius) var(--radius) 0 0;
+    background: #f1f5f9; color: var(--text-secondary); transition: all 0.15s;
+    user-select: none;
+  }
+  .tab:first-child { border-right: none; }
+  .tab.active {
+    background: var(--card-bg); color: var(--primary);
+    border-bottom-color: var(--card-bg);
+  }
+  .tab:hover:not(.active) { background: #e2e8f0; }
+
+  .card {
+    background: var(--card-bg); border: 1px solid var(--border);
+    border-radius: 0 0 var(--radius) var(--radius); padding: 32px 32px 24px;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.06);
+  }
+
+  /* Upload */
+  .upload-zone {
+    border: 2px dashed var(--border); border-radius: var(--radius);
+    padding: 40px 24px; text-align: center; cursor: pointer;
+    transition: border-color 0.2s, background 0.2s;
+  }
+  .upload-zone:hover, .upload-zone.drag-over { border-color: var(--primary); background: #eef2ff; }
+  .upload-zone.has-file { border-color: var(--success); border-style: solid; background: #f0fdf4; }
+
+  .upload-icon {
+    width: 48px; height: 48px; margin: 0 auto 14px;
+    background: #eef2ff; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .upload-icon svg { width: 24px; height: 24px; color: var(--primary); }
+  .upload-zone h3 { font-size: 15px; font-weight: 600; margin-bottom: 4px; }
+  .upload-zone .hint { font-size: 13px; color: var(--text-secondary); }
+  .file-name { margin-top: 10px; font-size: 14px; font-weight: 500; color: var(--success); }
+  #file-input { display: none; }
+
+  /* 说明 */
+  .info-box {
+    margin-top: 16px; background: #f8fafc; border-radius: 8px;
+    padding: 14px 18px; font-size: 13px; color: var(--text-secondary); line-height: 1.7;
+  }
+  .info-box strong { color: var(--text); }
+  .info-box ul { margin: 6px 0 0 16px; }
+
+  /* 按钮 */
+  .btn {
+    display: block; width: 100%; margin-top: 16px; padding: 13px;
+    background: var(--primary); color: #fff; font-size: 15px; font-weight: 600;
+    border: none; border-radius: 8px; cursor: pointer;
+    transition: background 0.2s, opacity 0.2s;
+  }
+  .btn:hover { background: var(--primary-hover); }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+  /* 进度 */
+  .progress-wrap { margin-top: 14px; display: none; }
+  .progress-wrap.active { display: block; }
+  .progress-bar { width: 100%; height: 7px; background: #e2e8f0; border-radius: 4px; overflow: hidden; }
+  .progress-bar .fill { height: 100%; background: var(--primary); border-radius: 4px; transition: width 0.3s; width: 0%; }
+  .progress-text { margin-top: 6px; font-size: 12px; color: var(--text-secondary); text-align: center; }
+
+  /* 状态 */
+  .status { margin-top: 12px; text-align: center; font-size: 14px; min-height: 20px; }
+  .status.loading { color: var(--primary); }
+  .status.success { color: var(--success); }
+  .status.error   { color: var(--error); }
+  .spinner {
+    display: inline-block; width: 14px; height: 14px;
+    border: 2px solid #e2e8f0; border-top-color: var(--primary);
+    border-radius: 50%; animation: spin 0.6s linear infinite;
+    vertical-align: middle; margin-right: 6px;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .loading-note { margin-top: 10px; font-size: 12px; color: var(--text-secondary); text-align: center; }
+</style>
+</head>
+<body>
+<div class="container">
+
+  <div class="header">
+    <h1>广告投放报表自动整理</h1>
+    <p>选择功能 → 上传 CSV → 输出 Excel — 全程浏览器本地处理</p>
+  </div>
+
+  <!-- Tabs -->
+  <div class="tabs">
+    <div class="tab active" data-tab="tool1">投放报表整理</div>
+    <div class="tab" data-tab="tool2">素材表现整理</div>
+  </div>
+
+  <div class="card">
+    <!-- 上传 -->
+    <div class="upload-zone" id="upload-zone">
+      <div class="upload-icon">
+        <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path d="M12 16V4m0 0L8 8m4-4l4 4"/>
+          <path d="M20 16v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2"/>
+        </svg>
+      </div>
+      <h3>点击上传或拖拽 CSV 文件到此处</h3>
+      <p class="hint">支持 .csv 格式，UTF-16 编码，Tab 分隔 — 请在顶部选择报表类型</p>
+      <p class="file-name" id="file-name"></p>
+    </div>
+    <input type="file" id="file-input" accept=".csv">
+
+    <!-- 输出说明 -->
+    <div class="info-box" id="info-box">
+      <strong>输出 3 个子表：</strong>
+      <ul>
+        <li>Sheet1 — 明细整理表（状态、广告类型、区域、人群、花费、关注、展示、点击、参与等）</li>
+        <li>Sheet2 — 按地区 + 单图/视频汇总</li>
+        <li>Sheet3 — 按地区 + 人群汇总</li>
+      </ul>
+    </div>
+
+    <button class="btn" id="submit-btn" disabled>Python 引擎加载中…</button>
+
+    <div class="progress-wrap" id="progress-wrap">
+      <div class="progress-bar"><div class="fill" id="progress-fill"></div></div>
+      <div class="progress-text" id="progress-text"></div>
+    </div>
+
+    <div class="status" id="status"></div>
+    <div class="loading-note" id="loading-note"></div>
+  </div>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/pyodide/v0.26.4/full/pyodide.js"></script>
+<script>
+// =========================================================================
+// DOM refs
+// =========================================================================
+const uploadZone   = document.getElementById("upload-zone");
+const fileInput    = document.getElementById("file-input");
+const fileNameEl   = document.getElementById("file-name");
+const submitBtn    = document.getElementById("submit-btn");
+const statusEl     = document.getElementById("status");
+const loadingNote  = document.getElementById("loading-note");
+const progressWrap = document.getElementById("progress-wrap");
+const progressFill = document.getElementById("progress-fill");
+const progressText = document.getElementById("progress-text");
+const infoBox      = document.getElementById("info-box");
+const tabs         = document.querySelectorAll(".tab");
+
+let selectedFile = null;
+let pyodideReady = false;
+let pyodideLoading = false;
+let pyodidePromise = null;
+let activeTool = "tool1"; // 当前选中的 Tab
+
+// =========================================================================
+// Tab 切换（手动选择功能）
+// =========================================================================
+const tool1Info = `<strong>输出 3 个子表：</strong><ul>
+  <li>Sheet1 — 明细整理表（状态、广告类型、区域、人群、花费、关注、展示、点击、参与等）</li>
+  <li>Sheet2 — 按地区 + 单图/视频汇总</li>
+  <li>Sheet3 — 按地区 + 人群汇总</li></ul>`;
+
+const tool2Info = `<strong>输出 1 个子表：</strong><ul>
+  <li>Sheet1 — 按广告内容汇总（广告内容、介绍文字、标题、状态、花费、粉丝、转化成本、转化率、展示、点击、点击率、互动、互动率、CPM、CPC）</li></ul>`;
+
+tabs.forEach(tab => {
+  tab.addEventListener("click", () => {
+    tabs.forEach(t => t.classList.remove("active"));
+    tab.classList.add("active");
+    activeTool = tab.dataset.tab;
+    infoBox.innerHTML = activeTool === "tool1" ? tool1Info : tool2Info;
+    updateSubmitBtn();
+  });
+});
+
+// =========================================================================
+// 进度 & 状态
+// =========================================================================
+function setProgress(pct, text) {
+  progressWrap.classList.add("active");
+  progressFill.style.width = Math.round(pct) + "%";
+  progressText.textContent = text;
+}
+function hideProgress() { progressWrap.classList.remove("active"); }
+
+function setStatus(msg, type, showSpinner) {
+  statusEl.textContent = "";
+  statusEl.className = "status " + (type || "");
+  if (showSpinner) {
+    const s = document.createElement("span"); s.className = "spinner";
+    statusEl.appendChild(s);
+  }
+  statusEl.appendChild(document.createTextNode(msg));
+}
+
+// =========================================================================
+// 文件上传
+// =========================================================================
+uploadZone.addEventListener("click", () => fileInput.click());
+
+uploadZone.addEventListener("dragover", (e) => {
+  e.preventDefault(); uploadZone.classList.add("drag-over");
+});
+uploadZone.addEventListener("dragleave", () => { uploadZone.classList.remove("drag-over"); });
+uploadZone.addEventListener("drop", (e) => {
+  e.preventDefault(); uploadZone.classList.remove("drag-over");
+  if (e.dataTransfer.files.length > 0) handleFile(e.dataTransfer.files[0]);
+});
+fileInput.addEventListener("change", () => {
+  if (fileInput.files.length > 0) handleFile(fileInput.files[0]);
+});
+
+function handleFile(file) {
+  if (!file.name.toLowerCase().endsWith(".csv")) {
+    setStatus("仅支持 .csv 文件", "error"); return;
+  }
+  selectedFile = file;
+  fileNameEl.textContent = "已选择: " + file.name;
+  uploadZone.classList.add("has-file");
+  setStatus("", "");
+  updateSubmitBtn();
+}
+
+function updateSubmitBtn() {
+  submitBtn.disabled = !(pyodideReady && selectedFile);
+  if (!pyodideReady) {
+    submitBtn.textContent = "Python 引擎加载中…";
+  } else if (!selectedFile) {
+    submitBtn.textContent = "请先选择文件";
+  } else {
+    const label = activeTool === "tool1" ? "投放报表" : "素材表现";
+    submitBtn.textContent = "开始处理（" + label + "）";
+  }
+}
+
+// =========================================================================
+// Pyodide 加载
+// =========================================================================
+async function initPyodide() {
+  if (pyodideReady) return;
+  if (pyodideLoading) return pyodidePromise;
+
+  pyodideLoading = true;
+  setStatus("正在加载 Python 运行引擎（首次约 15-30 秒，后续浏览器缓存后秒开）", "loading", true);
+  loadingNote.textContent = "正在下载 Pyodide (~20MB) …";
+  setProgress(5, "正在下载 Python 引擎...");
+
+  pyodidePromise = (async () => {
+    const pyodide = await loadPyodide({
+      indexURL: "https://cdn.jsdelivr.net/pyodide/v0.26.4/full/"
+    });
+    setProgress(50, "引擎就绪，正在安装 pandas / openpyxl...");
+    loadingNote.textContent = "正在安装依赖包 (pandas, openpyxl) …";
+
+    await pyodide.loadPackage("micropip");
+    const micropip = pyodide.pyimport("micropip");
+    await micropip.install("pandas");
+    setProgress(75, "pandas 安装完成，正在安装 openpyxl...");
+    await micropip.install("openpyxl");
+    setProgress(100, "所有依赖就绪");
+
+    // 注入共享工具函数
+    await pyodide.runPythonAsync(`
+import pandas as pd
+from io import BytesIO
+
+def to_number(x):
+    if pd.isna(x):
+        return 0
+    x = str(x).replace(",", "").replace("%", "").strip()
+    if x in ["", "-", "/"]:
+        return 0
+    return float(x)
+`);
+    window._pyodide = pyodide;
+    pyodideReady = true;
+    hideProgress();
+    setStatus("引擎就绪，请在顶部选择报表类型，然后上传文件", "success");
+    loadingNote.textContent = "";
+    updateSubmitBtn();
+  })();
+
+  await pyodidePromise;
+  pyodideLoading = false;
+}
+
+initPyodide();
+
+// =========================================================================
+// Python 处理逻辑
+// =========================================================================
+
+const TOOL1_PY = `
+# ── 分类函数 ──────────────────────────────────
+def get_status(x):
+    return "目前投放中" if x == "在投" else "暂停"
+
+def get_ad_type(name):
+    name = str(name)
+    if "Video" in name or "视频" in name:
+        return "视频"
+    return "单图"
+
+def get_region(row):
+    name = str(row.get("广告组名称", ""))
+    camp = str(row.get("推广活动名称", ""))
+    if "非洲" in name or camp == "AF":
+        return "非洲"
+    if "拉美" in name or camp == "LA":
+        return "拉美"
+    if "印度" in name or camp == "IN":
+        return "印度"
+    return "其他"
+
+def get_audience(name):
+    name = str(name)
+    if "工商" in name:
+        return "工商储"
+    if "户储" in name:
+        return "户储"
+    if "品牌" in name:
+        return "新-品牌" if ("NEW" in name or "新" in name) else "品牌"
+    if "社区能源" in name:
+        return "社区能源"
+    if "社区采购" in name:
+        return "社区采购"
+    return "其他"
+
+def summarize(data, group_col):
+    g = data.groupby(group_col, as_index=False).agg({
+        "总花费": "sum",
+        "关注量/转化量": "sum",
+        "展示量": "sum",
+        "点击量": "sum",
+        "总参与度": "sum"
+    })
+    g["粉丝成本"] = g["总花费"] / g["关注量/转化量"].replace(0, pd.NA)
+    g["转粉率"] = g["关注量/转化量"] / g["点击量"].replace(0, pd.NA)
+    g["点击率"] = g["点击量"] / g["展示量"].replace(0, pd.NA)
+    g["参与率"] = g["总参与度"] / g["展示量"].replace(0, pd.NA)
+    g["千次展示成本"] = g["总花费"] / g["展示量"].replace(0, pd.NA) * 1000
+    g["单次点击成本"] = g["总花费"] / g["点击量"].replace(0, pd.NA)
+    g = g.rename(columns={group_col: "地区", "关注量/转化量": "关注量"})
+    return g[["地区", "总花费", "关注量", "粉丝成本", "转粉率",
+              "展示量", "点击量", "点击率", "总参与度",
+              "参与率", "千次展示成本", "单次点击成本"]]
+
+# ── 主流程 ─────────────────────────────────────
+df = pd.read_csv("/input.csv", encoding="utf-16", sep="\\t", skiprows=5)
+
+num_cols = [
+    "开销总额", "展示量", "点击量", "关注量",
+    "总参与度", "平均 CPM (千次展示成本)", "平均 CPC (单次点击成本)"
+]
+for col in num_cols:
+    if col in df.columns:
+        df[col] = df[col].apply(to_number)
+
+df["广告状态"] = df["广告组状态"].apply(get_status)
+df["广告类型"] = df["广告组名称"].apply(get_ad_type)
+df["区域"]     = df.apply(get_region, axis=1)
+df["人群"]     = df["广告组名称"].apply(get_audience)
+
+sheet1 = pd.DataFrame({
+    "广告状态":     df["广告状态"],
+    "广告类型":     "增粉" + df["广告类型"],
+    "区域":         df["区域"],
+    "人群":         df["人群"],
+    "总花费":       df["开销总额"],
+    "关注量/转化量": df["关注量"],
+    "粉丝/线索成本": df["开销总额"] / df["关注量"].replace(0, pd.NA),
+    "转粉率":       df["关注量"] / df["点击量"].replace(0, pd.NA),
+    "展示量":       df["展示量"],
+    "点击量":       df["点击量"],
+    "点击率":       df["点击量"] / df["展示量"].replace(0, pd.NA),
+    "总参与度":     df["总参与度"],
+    "参与率":       df["总参与度"] / df["展示量"].replace(0, pd.NA),
+    "千次展示成本": df["开销总额"] / df["展示量"].replace(0, pd.NA) * 1000,
+    "单次点击成本": df["开销总额"] / df["点击量"].replace(0, pd.NA),
+})
+
+sheet2_parts = []
+for region in ["非洲", "拉美", "印度"]:
+    region_df = sheet1[sheet1["区域"] == region]
+    if region_df.empty:
+        continue
+    total = summarize(region_df.assign(分组=region), "分组")
+    by_type = summarize(
+        region_df.assign(分组=region_df["广告类型"].str.replace("增粉", "", regex=False)),
+        "分组"
+    )
+    sheet2_parts.append(total)
+    sheet2_parts.append(by_type)
+sheet2 = pd.concat(sheet2_parts, ignore_index=True) if sheet2_parts else pd.DataFrame()
+
+sheet3_parts = []
+for region in ["非洲", "拉美", "印度"]:
+    region_df = sheet1[sheet1["区域"] == region]
+    if region_df.empty:
+        continue
+    total = summarize(region_df.assign(分组=region), "分组")
+    by_audience = summarize(region_df.assign(分组=region_df["人群"]), "分组")
+    sheet3_parts.append(total)
+    sheet3_parts.append(by_audience)
+sheet3 = pd.concat(sheet3_parts, ignore_index=True) if sheet3_parts else pd.DataFrame()
+
+output = BytesIO()
+with pd.ExcelWriter(output, engine="openpyxl") as writer:
+    sheet1.to_excel(writer, sheet_name="Sheet1-明细", index=False)
+    sheet2.to_excel(writer, sheet_name="Sheet2-地区广告类型", index=False)
+    sheet3.to_excel(writer, sheet_name="Sheet3-地区人群", index=False)
+
+with open("/output.xlsx", "wb") as f:
+    f.write(output.getvalue())
+`;
+
+const TOOL2_PY = `
+df = pd.read_csv("/input.csv", encoding="utf-16", sep="\\t", skiprows=5)
+
+for col in ["开销总额", "展示量", "点击量", "关注量", "总参与度"]:
+    if col in df.columns:
+        df[col] = df[col].apply(to_number)
+
+grouped = df.groupby("广告名称", as_index=False).agg({
+    "广告介绍文字": "first",
+    "广告标题": "first",
+    "广告状态": "first",
+    "开销总额": "sum",
+    "关注量": "sum",
+    "展示量": "sum",
+    "点击量": "sum",
+    "总参与度": "sum"
+})
+
+grouped["转化成本"]     = grouped["开销总额"] / grouped["关注量"].replace(0, pd.NA)
+grouped["转化率"]       = grouped["关注量"] / grouped["点击量"].replace(0, pd.NA)
+grouped["点击率"]       = grouped["点击量"] / grouped["展示量"].replace(0, pd.NA)
+grouped["互动率"]       = grouped["总参与度"] / grouped["点击量"].replace(0, pd.NA)
+grouped["千次展示成本"] = grouped["开销总额"] / grouped["展示量"].replace(0, pd.NA) * 1000
+grouped["单次点击成本"] = grouped["开销总额"] / grouped["点击量"].replace(0, pd.NA)
+
+result = grouped.rename(columns={
+    "广告名称": "广告内容",
+    "开销总额": "总花费",
+    "关注量": "粉丝数",
+    "展示量": "展示",
+    "点击量": "点击",
+    "总参与度": "互动"
+})[[
+    "广告内容", "广告介绍文字", "广告标题", "广告状态",
+    "总花费", "粉丝数", "转化成本", "转化率",
+    "展示", "点击", "点击率",
+    "互动", "互动率",
+    "千次展示成本", "单次点击成本"
+]]
+
+result = result.fillna("/")
+
+output = BytesIO()
+with pd.ExcelWriter(output, engine="openpyxl") as writer:
+    result.to_excel(writer, sheet_name="Sheet1", index=False)
+
+with open("/output.xlsx", "wb") as f:
+    f.write(output.getvalue())
+`;
+
+// =========================================================================
+// 提交处理
+// =========================================================================
+submitBtn.addEventListener("click", async () => {
+  if (!selectedFile || !pyodideReady) return;
+
+  submitBtn.disabled = true;
+  submitBtn.textContent = "处理中...";
+  setStatus("正在读取文件...", "loading", true);
+  setProgress(5, "正在读取文件...");
+
+  try {
+    const pyodide = window._pyodide;
+
+    // 写入虚拟 FS
+    const arrayBuf = await selectedFile.arrayBuffer();
+    const uint8 = new Uint8Array(arrayBuf);
+    pyodide.FS.writeFile("/input.csv", uint8);
+
+    setProgress(15, "正在执行 Python 处理逻辑...");
+
+    const code = activeTool === "tool1" ? TOOL1_PY : TOOL2_PY;
+    await pyodide.runPythonAsync(code);
+
+    setProgress(90, "正在准备下载...");
+
+    // 读取输出
+    const excelBytes = pyodide.FS.readFile("/output.xlsx");
+
+    // 清理
+    try { pyodide.FS.unlink("/input.csv"); } catch(e) {}
+    try { pyodide.FS.unlink("/output.xlsx"); } catch(e) {}
+
+    setProgress(100, "下载中...");
+
+    // 触发下载
+    const blob = new Blob([excelBytes], {
+      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = selectedFile.name.replace(/\.csv$/i, "") + "_整理结果.xlsx";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+
+    hideProgress();
+    setStatus("处理完成，文件已开始下载", "success");
+    submitBtn.textContent = "再次处理";
+
+  } catch (err) {
+    hideProgress();
+    console.error(err);
+    setStatus("处理失败：" + (err.message || err), "error");
+    submitBtn.textContent = "重试";
+  } finally {
+    submitBtn.disabled = false;
+  }
+});
+</script>
+</body>
+</html>
